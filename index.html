@@ -225,6 +225,9 @@ button:disabled{opacity:.45;cursor:not-allowed}
 .fb-act{display:flex;align-items:center;gap:12px;margin-top:14px}
 .sp-list{display:flex;flex-direction:column;gap:10px;margin-top:10px}
 .sp-list a{display:flex;align-items:center;justify-content:center;min-height:44px;border-radius:8px;text-decoration:none;font-weight:700;background:linear-gradient(180deg,#e8cf8c,#c9a75a);color:#241d10}
+.sp-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
+.sp-grid a{display:flex;align-items:center;justify-content:center;min-height:44px;border-radius:8px;text-decoration:none;font-weight:700;background:linear-gradient(180deg,#e8cf8c,#c9a75a);color:#241d10;white-space:nowrap}
+.sp-grid .sp-wide{grid-column:1/-1}
 .sp-empty{display:flex;align-items:center;justify-content:center;min-height:88px;border:1px dashed var(--line);border-radius:8px;margin-top:10px}
 </style>
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
@@ -2122,28 +2125,33 @@ boot();
 </script>
 
 <script>
-/* 意見回饋與贊助設定：GFORM_ID 為 Google 表單網址 /forms/d/e/ 後方的代碼，GFORM_ENTRY 為「回饋內容」段落題的 entry 編號 */
+/* 意見回饋與贊助設定：GFORM_ID 為 Google 表單填答網址 /forms/d/e/ 後方的代碼；GFORM_ENTRY 為各題的 entry 編號，只填 msg 時其餘欄位會併入內容 */
 const GFORM_ID='';
-const GFORM_ENTRY='';
-const SPONSORS=[{name:'☕ 請證明喝杯咖啡',url:'https://portaly.cc/provexuan/support'}];
+const GFORM_ENTRY={who:'',name:'',contact:'',type:'',msg:''};
+const SPONSOR_URL='https://portaly.cc/provexuan/support';
+const SPONSOR_AMOUNTS=[60,100,200,500];
 (function(){
 const $=id=>document.getElementById(id);
 const sp=$('spBox');
-const okUrl=u=>/^https:\/\//.test(u||'');
-const list=SPONSORS.filter(x=>x&&x.name&&okUrl(x.url));
-if(list.length){sp.className='sp-list';list.forEach(x=>{const a=document.createElement('a');a.href=x.url;a.target='_blank';a.rel='noopener';a.textContent=x.name;sp.appendChild(a)})}
-else{sp.className='sp-empty note';sp.textContent='贊助連結準備中'}
+if(/^https:\/\//.test(SPONSOR_URL)){
+ sp.className='sp-grid';
+ const mk=(t,cls)=>{const x=document.createElement('a');x.href=SPONSOR_URL;x.target='_blank';x.rel='noopener';x.textContent=t;if(cls)x.className=cls;sp.appendChild(x)};
+ SPONSOR_AMOUNTS.forEach(n=>mk('NT$ '+n));mk('自訂金額','sp-wide');
+ sp.insertAdjacentHTML('beforeend','<p class="note sp-wide" style="margin:0;text-align:center">點選後開啟 Portaly 贊助頁，於該頁確認金額</p>');
+}else{sp.className='sp-empty note';sp.textContent='贊助連結準備中'}
 const F=$('fbF'),note=$('fbNote'),btn=$('fbSend');
-const READY=!!(GFORM_ID&&GFORM_ENTRY);
+const READY=!!(GFORM_ID&&GFORM_ENTRY.msg);
 if(!READY){note.textContent='回饋功能設定中，暫時無法送出';btn.disabled=true}
 F.addEventListener('change',e=>{if(e.target.name!=='fbWho')return;const named=e.target.value==='named';$('fbNamed').hidden=!named;F.querySelectorAll('.fb-who label').forEach(l=>l.classList.toggle('on',l.querySelector('input').checked))});
 F.addEventListener('submit',async e=>{e.preventDefault();if(!READY)return;
  const msg=$('fbMsg').value.trim();if(msg.length<5){note.textContent='請至少填寫 5 個字';return}
- const named=F.fbWho.value==='named';
- const lines=['網站：證明的三謀圖鑑','類別：'+$('fbType').value,'身分：'+(named?'具名':'匿名')];
- if(named){lines.push('稱呼：'+($('fbName').value.trim()||'（未填）'));lines.push('聯絡方式：'+($('fbContact').value.trim()||'（未填）'))}
- lines.push('','內容：',msg);
- const fd=new URLSearchParams();fd.append('entry.'+GFORM_ENTRY,lines.join('\n'));
+ const named=(F.querySelector('input[name=fbWho]:checked')||{}).value==='named';
+ const fd=new URLSearchParams();const extra=[];
+ const put=(k,label,v)=>{if(!v)return;if(GFORM_ENTRY[k])fd.append('entry.'+GFORM_ENTRY[k],v);else if(label)extra.push(label+'：'+v)};
+ extra.push('網站：證明的三謀圖鑑');
+ put('who','身分',named?'具名':'匿名');if(named){put('name','稱呼',$('fbName').value.trim());put('contact','聯絡方式',$('fbContact').value.trim())}
+ put('type','類別',$('fbType').value);
+ fd.append('entry.'+GFORM_ENTRY.msg,extra.concat(['','內容：',msg]).join('\n'));
  btn.disabled=true;note.textContent='送出中…';
  try{await fetch('https://docs.google.com/forms/d/e/'+encodeURIComponent(GFORM_ID)+'/formResponse',{method:'POST',mode:'no-cors',body:fd});
   F.reset();$('fbNamed').hidden=true;F.querySelectorAll('.fb-who label').forEach((l,i)=>l.classList.toggle('on',i===0));note.textContent='已送出，感謝您的回饋'}
