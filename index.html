@@ -2122,9 +2122,10 @@ boot();
 </script>
 
 <script>
-/* 意見回饋與贊助設定：FEEDBACK_ENDPOINT 填入回饋收件服務網址；SPONSORS 填入贊助連結 */
-const FEEDBACK_ENDPOINT='';
-const SPONSORS=[];/* 例：{name:'平臺名稱',url:'https://...'} */
+/* 意見回饋與贊助設定：GFORM_ID 為 Google 表單網址 /forms/d/e/ 後方的代碼，GFORM_ENTRY 為「回饋內容」段落題的 entry 編號 */
+const GFORM_ID='';
+const GFORM_ENTRY='';
+const SPONSORS=[{name:'☕ 請證明喝杯咖啡',url:'https://portaly.cc/provexuan/support'}];
 (function(){
 const $=id=>document.getElementById(id);
 const sp=$('spBox');
@@ -2133,15 +2134,19 @@ const list=SPONSORS.filter(x=>x&&x.name&&okUrl(x.url));
 if(list.length){sp.className='sp-list';list.forEach(x=>{const a=document.createElement('a');a.href=x.url;a.target='_blank';a.rel='noopener';a.textContent=x.name;sp.appendChild(a)})}
 else{sp.className='sp-empty note';sp.textContent='贊助連結準備中'}
 const F=$('fbF'),note=$('fbNote'),btn=$('fbSend');
-if(!FEEDBACK_ENDPOINT){note.textContent='回饋功能設定中，暫時無法送出';btn.disabled=true}
+const READY=!!(GFORM_ID&&GFORM_ENTRY);
+if(!READY){note.textContent='回饋功能設定中，暫時無法送出';btn.disabled=true}
 F.addEventListener('change',e=>{if(e.target.name!=='fbWho')return;const named=e.target.value==='named';$('fbNamed').hidden=!named;F.querySelectorAll('.fb-who label').forEach(l=>l.classList.toggle('on',l.querySelector('input').checked))});
-F.addEventListener('submit',async e=>{e.preventDefault();if(!FEEDBACK_ENDPOINT)return;
+F.addEventListener('submit',async e=>{e.preventDefault();if(!READY)return;
  const msg=$('fbMsg').value.trim();if(msg.length<5){note.textContent='請至少填寫 5 個字';return}
  const named=F.fbWho.value==='named';
- const body={site:'證明的三謀圖鑑',type:$('fbType').value,message:msg,anonymous:!named,name:named?$('fbName').value.trim():'',contact:named?$('fbContact').value.trim():'',page:location.hash||'',time:new Date().toISOString()};
+ const lines=['網站：證明的三謀圖鑑','類別：'+$('fbType').value,'身分：'+(named?'具名':'匿名')];
+ if(named){lines.push('稱呼：'+($('fbName').value.trim()||'（未填）'));lines.push('聯絡方式：'+($('fbContact').value.trim()||'（未填）'))}
+ lines.push('','內容：',msg);
+ const fd=new URLSearchParams();fd.append('entry.'+GFORM_ENTRY,lines.join('\n'));
  btn.disabled=true;note.textContent='送出中…';
- try{const r=await fetch(FEEDBACK_ENDPOINT,{method:'POST',headers:{'Content-Type':'application/json','Accept':'application/json'},body:JSON.stringify(body)});
-  if(!r.ok)throw new Error(r.status);F.reset();$('fbNamed').hidden=true;F.querySelectorAll('.fb-who label').forEach((l,i)=>l.classList.toggle('on',i===0));note.textContent='已送出，感謝您的回饋'}
+ try{await fetch('https://docs.google.com/forms/d/e/'+encodeURIComponent(GFORM_ID)+'/formResponse',{method:'POST',mode:'no-cors',body:fd});
+  F.reset();$('fbNamed').hidden=true;F.querySelectorAll('.fb-who label').forEach((l,i)=>l.classList.toggle('on',i===0));note.textContent='已送出，感謝您的回饋'}
  catch(err){note.textContent='送出失敗，請稍後再試'}
  finally{btn.disabled=false}});
 })();
