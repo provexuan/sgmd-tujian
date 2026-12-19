@@ -1105,8 +1105,8 @@ function ctrlOf(t,pa){const out=[];if(!t||t===NORMAL)return out;const d=String(t
 /* 自身被震懾的回合（如捨生取義：自身獲得震懾，持續 2 回合） */
 function selfStun(t){const m=String(t&&t.desc||'').match(/自身獲得震懾，持續(\d)回合/);return m?+m[1]:0}
 /* 減傷條款：受到（兵刃／謀略）傷害降低 */
-/* 「受某屬性影響」的效果：依施放者面板屬性放大（約以 100 點為基準，每 420 點 +100%；依戰報實測校正） */
-const AF=(st,ks)=>{if(!st||!ks||!ks.length)return 1;const a=ks.reduce((x,k)=>x+(st[k]||0),0)/ks.length;return Math.max(0.7,Math.min(1.7,1+(a-100)/420))};
+/* 「受某屬性影響」的效果：依施放者屬性放大，約為 1＋（屬性−90）÷480（依踐墨隨敵、雄護南疆、皇思淑仁戰報實測擬合） */
+const AF=(st,ks)=>{if(!st||!ks||!ks.length)return 1;const a=ks.reduce((x,k)=>x+(st[k]||0),0)/ks.length;return Math.max(0.7,Math.min(2,1+(a-90)/480))};
 const AFK={武力:'wu',智力:'zhi',統率:'tong',先攻:'xian'};
 const afOf=txt=>{const m=String(txt||'').match(/（受(武力|智力|統率|先攻)(?:和(武力|智力|統率|先攻))?影響）/);return m?[m[1],m[2]].filter(Boolean).map(x=>AFK[x]):null};
 function redClauses(t,env){const out=[];if(!t||t===NORMAL)return out;const d=String(t.desc),tp=trigPer(t,env),st=+(d.match(/可疊加(\d+)[次層]/)||[,1])[1];
@@ -1290,6 +1290,11 @@ function btSim(){
   /* 巍然不動的據守：有抵禦來源時，全隊統率 +24／層（最多 3 層，持續到回合結束），以平均 1.5 層計 */
   for(const s of [0,1]){const tm=B[s].team.filter(Boolean);if(!tm.some(m=>m.tacs.some(t=>t&&t.name==='巍然不動')))continue;
     if(!tm.some(m=>m.tacs.some(t=>t&&/抵禦/.test(t.desc||'')&&t.name!=='巍然不動')))continue;tm.forEach(m=>{m.st.tong+=36})}
+  /* 權御九錫：我軍先攻最低者獲得九錫，每次行動奪取敵軍兩人智力並疊加（以前 4 回合平均約 2.5 次計）；敵方被奪者智力相應下降 */
+  for(const s of [0,1]){const tm=B[s].team.filter(Boolean),h=tm.find(m=>m.tacs.some(t=>t&&t.name==='權御九錫'));if(!h)continue;
+    const tg=tm.reduce((a,b)=>b.st.xian<a.st.xian?b:a),per=10*AF(h.st0||h.st,['zhi']);tg.st.zhi+=2*per*2.5;B[1-s].team.filter(Boolean).forEach(d=>{d.st.zhi=Math.max(0,d.st.zhi-2/3*per*2.5)})}
+  /* 全隊奇謀提升（如建計舉人，受智力影響） */
+  const TQM=[0,1].map(s=>B[s].team.filter(Boolean).reduce((a,m)=>a+m.tacs.reduce((b,t)=>{const q=t&&t!==NORMAL&&String(t.desc).match(/我軍全體奇謀(?:和看破)?提升(?:\d+(?:\.\d+)?%→)?(\d+(?:\.\d+)?)%[（(]受(武力|智力|統率|先攻)影響[）)]/);return b+(q?+q[1]*AF(m.st0||m.st,[AFK[q[2]]]):0)},0),0));
   let ENVS=[0,1].map(s=>teamEnv(B[s].team,B[1-s].team,B[s].hw)),MTS=[0,1].map(s=>B[s].team.map((m,i)=>m?memberTrig(m.tacs,ENVS[s][i]):null));
   /* 第二輪：用對方實際的事件觸發次數（如龍膽、草船借箭）重新估算受擊次數，再算一次觸發 */
   for(let pass=0;pass<2;pass++){ENVS=[0,1].map(s=>teamEnv(B[s].team,B[1-s].team,B[s].hw,MTS[1-s]));MTS=[0,1].map(s=>B[s].team.map((m,i)=>m?memberTrig(m.tacs,ENVS[s][i]):null))}
@@ -1314,11 +1319,15 @@ function btSim(){
       if(t.type==='主動'&&t.name!=='算無遺策'&&m.tacs.some(x=>x&&x.name==='算無遺策')){const rf=1.6;o.segW=o.segW.map(w=>w.map(x=>x*rf));o.dotW=o.dotW.map(x=>x*rf);o.castW=o.castW.map(x=>x*rf)}
       /* 鷹視狼顧：每次發動佈局 1 種（50% 機率再 1 種），每持有 1 種佈局傷害係數 +20%（最多 8 種） */
       if(t.name==='鷹視狼顧'&&o.segW[0]){let cum=0;const base=lvCoef(t.segs[0].min,t.segs[0].max,tLv(m,t))||50;o.segW[0]=o.segW[0].map((w,ri)=>{const c=o.castW[ri]||0,L=Math.min(8,1.5*(cum+c/2+0.5));cum+=c;return w*(base+20*L)/base})}
-      if(t===NORMAL||t.type==='追擊'){const cb=1+((m.fe.combo||0)+(m.tb.combo||0))/100;if(cb!==1){o.segW=o.segW.map(w=>w.map(x=>x*cb));o.dotW=o.dotW.map(x=>x*cb);o.castW=o.castW.map(x=>x*cb)}}
+      /* 「有X%概率（受智力影響）再發動一次」：概率依施放者屬性放大 */
+      {const rp=recastP(t),q=String(t.desc||'').match(/(?:概率|機率)\s*[（(]受(武力|智力|統率|先攻)影響[）)][^，。]*?再(?:發動|釋放)一次/);if(rp&&q){const rp2=Math.min(1,rp*AF(m.st0||m.st,[AFK[q[1]]])),rf=(1+rp2)/(1+rp);o.segW=o.segW.map(w=>w.map(x=>x*rf));o.dotW=o.dotW.map(x=>x*rf);o.castW=o.castW.map(x=>x*rf)}}
+      /* 運智鋪謀：造成謀略傷害後有機率追加 1 次普通攻擊（每回合最多 1 次）；有每回合謀略輸出時幾乎每回合都會觸發 */
+      const yz=(t===NORMAL||t.type==='追擊')&&m.tacs.some(x=>x&&x.name==='運智鋪謀')&&m.tacs.some(x=>x&&x!==NORMAL&&x.name!=='運智鋪謀'&&(x.segs||[]).some(sg=>sg.kind==='謀略'))?0.85:0;
+      if(t===NORMAL||t.type==='追擊'){const cb=(1+yz)*(1+((m.fe.combo||0)+(m.tb.combo||0))/100);if(cb!==1){o.segW=o.segW.map(w=>w.map(x=>x*cb));o.dotW=o.dotW.map(x=>x*cb);o.castW=o.castW.map(x=>x*cb)}}
       const sm=stateMod(t,B[o2(s)].states),wz={wu:m.st.wu,zhi:m.st.zhi};
       const selA=(t.segs||[]).map((sg,q)=>[new Set([q]),o.segW[q],false]).concat([[new Set(),o.dotW,true]]);
       const parts=selA.map(([sel,w,dt],q)=>{const cAll=tacticDmg(t,tLv(m,t),wz,{coef:true,dot:dt,sel}).cast,cOne=tacticDmg(t,tLv(m,t),wz,{coef:true,dot:dt,sel,single:true}).cast;if(!cAll)return null;
-        const vs=B[o2(s)].team.map(d=>{if(!d)return null;const ctx=buildCtx({g:m.g,...tongAtk(m,t,B[s].team)},{g:d.g,...d.st},m.effs,{plain:true,aLv:m.lv,dLv:d.lv});ctx.inc+=m.inc;ctx.incB+=m.jm.incB/100+m.tb.incB/100;ctx.incM+=m.jm.incM/100+m.tb.incM/100;ctx.incN+=m.jm.incN/100;ctx.incC+=m.jm.incC/100;ctx.pj+=m.jm.pj/100;ctx.kp+=m.jm.kp/100;ctx.crit+=m.jm.crit/100;ctx.crit+=(m.fe.crit||0)/100;ctx.qm+=(m.fe.qm||0)/100+(m.jm.qm||0)/100;ctx.incA=(ctx.incA||0)+(m.jm.incA||0)/100;ctx.reds=[d.baseRed];
+        const vs=B[o2(s)].team.map(d=>{if(!d)return null;const ctx=buildCtx({g:m.g,...tongAtk(m,t,B[s].team)},{g:d.g,...d.st},m.effs,{plain:true,aLv:m.lv,dLv:d.lv});ctx.inc+=m.inc;ctx.incB+=m.jm.incB/100+m.tb.incB/100;ctx.incM+=m.jm.incM/100+m.tb.incM/100;ctx.incN+=m.jm.incN/100;ctx.incC+=m.jm.incC/100;ctx.pj+=m.jm.pj/100;ctx.kp+=m.jm.kp/100;ctx.crit+=m.jm.crit/100;ctx.crit+=(m.fe.crit||0)/100;ctx.qm+=(m.fe.qm||0)/100+(m.jm.qm||0)/100+TQM[s]/100;ctx.incA=(ctx.incA||0)+(m.jm.incA||0)/100;ctx.reds=[d.baseRed];
           const srcs=B[o2(s)].reds.filter(x=>x.to===d.i),kr=k2=>Math.min(0.9-d.baseRed,srcs.filter(x=>!x.kind||x.kind===k2).reduce((a,x)=>a+x.v,0));
           const one=tacticDmg(t,tLv(m,t),ctx,{dot:dt,sel,single:true,sm});let dmg=0,raw=0,dB=0;const saved=[];
           for(const r of one.rows){const red=kr(r.k),den=Math.max(0.05,1-d.baseRed),v=r.h.exp*r.hits;raw+=v;dmg+=v*Math.max(0,1-red/den);if(r.k==='兵刃')dB+=v*Math.max(0,1-red/den);
